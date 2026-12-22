@@ -1,0 +1,19 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Büyük dosyalar: model ağırlıkları, veri setleri, çıktılar
+models/
+datasets/
+runs/
+outputs/
+*.pt
+*.onnx
+*.engine
+
+# Yerel ayarlar
+settings.local.json
+
+# Kullanıcı ayarları (COM port, ESP adresi)
+settings.json

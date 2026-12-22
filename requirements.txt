@@ -1,0 +1,10 @@
+# PyTorch CUDA sürümü ayrı kurulur (RTX 3060 için):
+#   pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+torch==2.14.1
+torchvision==0.29.1
+ultralytics==8.4.254
+opencv-python==5.1.0.95
+pyserial==3.5
+requests==2.34.2
+pyqtgraph==0.14.0
+PySide6==6.12.1

@@ -1,0 +1,182 @@
+"""Renk paleti ve Qt stil sayfası (askeri HUD teması, bordo vurgu)."""
+
+FONT_FAMILY = "Cascadia Mono, Consolas, monospace"
+
+# Zemin ve çerçeveler
+BG = "#0A0B0D"
+PANEL_BG = "#111317"
+PANEL_BG_DEEP = "#08090B"
+BORDER = "#262A31"
+
+# Vurgu: koyu bordo (hata kırmızısıyla karışmaması için koyu ve doygunluğu düşük)
+ACCENT = "#6E1A28"
+ACCENT_HI = "#A0384A"   # bordo başlık / çerçeve vurgusu
+
+# Yazı
+TEXT = "#D8D4CC"
+TEXT_DIM = "#7B7F88"
+
+# Durum renkleri (renge ek olarak her durumun simgesi ve metni de var)
+OK = "#3FA66B"
+WARN = "#E0A526"
+ERR = "#FF4A3D"
+UNKNOWN = "#5A5E66"
+
+INFO = "#B9BCC4"
+
+# Durum → (renk, simge)
+STATUS_STYLE = {
+    "ok": (OK, "●"),
+    "info": (INFO, "◆"),
+    "warn": (WARN, "▲"),
+    "err": (ERR, "✖"),
+    "unknown": (UNKNOWN, "○"),
+}
+
+# Log akışı renkleri (etiket → renk)
+LOG_COLORS = {
+    "SYS": TEXT_DIM,     # arayüzün kendi mesajları
+    "ESP": "#8E9199",    # ESP log satırları ($ ile başlamayan)
+    "RX": "#D58A9A",     # ESP → PC protokol mesajları (açık bordo)
+    "TX": "#6FA8C7",     # PC → ESP
+    "OK": OK,
+    "ERR": ERR,
+    "WARN": WARN,
+}
+
+STYLESHEET = f"""
+* {{
+    font-family: {FONT_FAMILY};
+    font-size: 10pt;
+    color: {TEXT};
+}}
+QMainWindow, QWidget#Root {{
+    background: {BG};
+}}
+QFrame#Panel {{
+    background: {PANEL_BG};
+    border: 1px solid {BORDER};
+}}
+QLabel {{
+    background: transparent;
+}}
+QLabel#PanelTitle {{
+    color: {ACCENT_HI};
+    font-weight: bold;
+    letter-spacing: 2px;
+    padding: 5px 8px;
+    border-bottom: 1px solid {ACCENT};
+}}
+QLabel#SectionTitle {{
+    color: {TEXT_DIM};
+    letter-spacing: 1px;
+    padding-top: 8px;
+}}
+QLabel#Key {{
+    color: {TEXT_DIM};
+}}
+QLabel#Value {{
+    color: {TEXT};
+    font-weight: bold;
+}}
+QLabel#AppTitle {{
+    font-size: 15pt;
+    font-weight: bold;
+    letter-spacing: 3px;
+    color: {TEXT};
+}}
+QLabel#AppSubtitle {{
+    color: {ACCENT_HI};
+    letter-spacing: 2px;
+}}
+QLabel#Clock {{
+    color: {TEXT_DIM};
+}}
+QFrame#Header {{
+    background: {PANEL_BG};
+    border: 1px solid {BORDER};
+    border-bottom: 2px solid {ACCENT};
+}}
+QPushButton {{
+    background: transparent;
+    border: 1px solid {BORDER};
+    padding: 6px 14px;
+    letter-spacing: 1px;
+}}
+QPushButton:hover {{
+    border-color: {ACCENT_HI};
+}}
+QPushButton:checked {{
+    background: {ACCENT};
+    border-color: {ACCENT_HI};
+    color: #FFFFFF;
+}}
+QPushButton:disabled {{
+    color: {UNKNOWN};
+    border-style: dashed;
+}}
+QLineEdit#HostField, QComboBox {{
+    background: {PANEL_BG_DEEP};
+    border: 1px solid {BORDER};
+    padding: 5px 6px;
+}}
+QLineEdit#HostField:focus, QComboBox:focus {{
+    border-color: {ACCENT_HI};
+}}
+QComboBox::drop-down {{
+    border: none;
+    width: 16px;
+}}
+QComboBox QAbstractItemView {{
+    background: {PANEL_BG};
+    border: 1px solid {ACCENT};
+    selection-background-color: {ACCENT};
+}}
+QLabel#FieldLabel {{
+    color: {TEXT_DIM};
+}}
+QPlainTextEdit#Log {{
+    background: {PANEL_BG_DEEP};
+    border: none;
+    padding: 4px;
+}}
+QLineEdit#Command {{
+    background: {PANEL_BG_DEEP};
+    border: none;
+    border-top: 1px solid {ACCENT};
+    padding: 6px;
+}}
+QLabel#Prompt {{
+    color: {ACCENT_HI};
+    font-weight: bold;
+    padding-left: 8px;
+}}
+QCheckBox {{
+    color: {TEXT_DIM};
+    spacing: 6px;
+}}
+QCheckBox::indicator {{
+    width: 12px; height: 12px;
+    border: 1px solid {TEXT_DIM};
+    background: {PANEL_BG_DEEP};
+}}
+QCheckBox::indicator:checked {{
+    background: {ACCENT_HI};
+    border-color: {ACCENT_HI};
+}}
+QScrollBar:vertical {{
+    background: {PANEL_BG_DEEP};
+    width: 8px;
+    margin: 0;
+}}
+QScrollBar::handle:vertical {{
+    background: {BORDER};
+    min-height: 24px;
+}}
+QScrollBar::handle:vertical:hover {{
+    background: {ACCENT};
+}}
+QScrollBar::add-line, QScrollBar::sub-line {{
+    height: 0;
+}}
+"""
