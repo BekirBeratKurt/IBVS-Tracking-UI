@@ -5,6 +5,7 @@ __pycache__/
 
 # Büyük dosyalar: model ağırlıkları, veri setleri, çıktılar
 models/
+samples/
 datasets/
 runs/
 outputs/
