@@ -1,4 +1,8 @@
-"""Renk paleti ve Qt stil sayfası (askeri HUD teması, bordo vurgu)."""
+"""Renk paleti ve Qt stil sayfası (askeri HUD teması, bordo vurgu).
+
+Seçenekler paneli (ölçek, yüksek kontrast, renk körü paleti, log yazı boyutu) `apply()` ile
+bu modüldeki değerleri değiştirir ve yeni stil sayfasını döner. Widget'lar renkleri çizim anında
+buradan okuduğu için değişiklik canlı uygulanır."""
 
 FONT_FAMILY = "Cascadia Mono, Consolas, monospace"
 
@@ -25,6 +29,10 @@ UNKNOWN = "#5A5E66"
 INFO = "#B9BCC4"
 TARGET = "#4FE08A"   # görüntü üzerindeki kilitli hedef (video üstünde okunur olsun diye parlak)
 
+# Ayarlanabilir değerler
+SCALE = 1.0      # arayüz / yazı ölçeği
+LOG_PT = 10      # log yazı boyutu (pt)
+
 # Durum → (renk, simge)
 STATUS_STYLE = {
     "ok": (OK, "●"),
@@ -45,10 +53,15 @@ LOG_COLORS = {
     "WARN": WARN,
 }
 
-STYLESHEET = f"""
+def _pt(base: float) -> str:
+    return f"{base * SCALE:.1f}pt"
+
+
+def build_stylesheet() -> str:
+    return f"""
 * {{
     font-family: {FONT_FAMILY};
-    font-size: 10pt;
+    font-size: {_pt(10)};
     color: {TEXT};
 }}
 QMainWindow, QWidget#Root {{
@@ -81,7 +94,7 @@ QLabel#Value {{
     font-weight: bold;
 }}
 QLabel#AppTitle {{
-    font-size: 15pt;
+    font-size: {_pt(15)};
     font-weight: bold;
     letter-spacing: 3px;
     color: {TEXT};
@@ -146,7 +159,7 @@ QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSp
     border: none;
 }}
 QPushButton#TrackButton {{
-    font-size: 12pt;
+    font-size: {_pt(12)};
     font-weight: bold;
     letter-spacing: 3px;
     padding: 12px;
@@ -160,6 +173,7 @@ QLabel#FieldLabel {{
     color: {TEXT_DIM};
 }}
 QPlainTextEdit#Log {{
+    font-size: {LOG_PT}pt;
     background: {PANEL_BG_DEEP};
     border: none;
     padding: 4px;
@@ -203,4 +217,39 @@ QScrollBar::handle:vertical:hover {{
 QScrollBar::add-line, QScrollBar::sub-line {{
     height: 0;
 }}
+QDialog#Options {{
+    background: {PANEL_BG};
+    border: 1px solid {ACCENT_HI};
+}}
+QLabel#Hint {{
+    color: {TEXT_DIM};
+    font-size: {_pt(9)};
+}}
 """
+
+
+# --- paletler -------------------------------------------------------------------------
+_NORMAL = dict(BG="#0A0B0D", PANEL_BG="#111317", PANEL_BG_DEEP="#08090B", BORDER="#262A31",
+               ACCENT="#6E1A28", ACCENT_HI="#A0384A", TEXT="#D8D4CC", TEXT_DIM="#7B7F88",
+               UNKNOWN="#5A5E66", INFO="#B9BCC4")
+_HIGH_CONTRAST = dict(BG="#000000", PANEL_BG="#000000", PANEL_BG_DEEP="#000000", BORDER="#9AA0AA",
+                      ACCENT="#8C2234", ACCENT_HI="#E8687D", TEXT="#FFFFFF", TEXT_DIM="#D2D4D8",
+                      UNKNOWN="#A8ACB4", INFO="#FFFFFF")
+# Durum renkleri: normal (yeşil / sarı / kırmızı) ve renk körü dostu (Okabe-Ito: mavi / sarı / turuncu-kızıl)
+_STATUS_NORMAL = dict(OK="#3FA66B", WARN="#E0A526", ERR="#FF4A3D", TARGET="#4FE08A")
+_STATUS_CB = dict(OK="#56B4E9", WARN="#F0E442", ERR="#D55E00", TARGET="#56B4E9")
+
+
+def apply(scale: float = 1.0, high_contrast: bool = False, cb_palette: bool = False, log_pt: int = 10) -> str:
+    """Seçenekleri uygula, yeni stil sayfasını döndür."""
+    g = globals()
+    g.update(_HIGH_CONTRAST if high_contrast else _NORMAL)
+    g.update(_STATUS_CB if cb_palette else _STATUS_NORMAL)
+    g["SCALE"], g["LOG_PT"] = scale, log_pt
+    STATUS_STYLE.update(ok=(OK, "●"), info=(INFO, "◆"), warn=(WARN, "▲"), err=(ERR, "✖"),
+                        unknown=(UNKNOWN, "○"))
+    LOG_COLORS.update(SYS=TEXT_DIM, ESP="#B5B8BE" if high_contrast else "#8E9199", OK=OK, ERR=ERR, WARN=WARN)
+    return build_stylesheet()
+
+
+STYLESHEET = build_stylesheet()

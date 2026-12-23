@@ -7,6 +7,11 @@ PATH = Path(__file__).resolve().parents[2] / "settings.json"
 DEFAULTS = {
     "esp_host": "trackbot.local",
     "serial_port": "",
+    # seçenekler paneli
+    "ui_scale": 1.0,
+    "high_contrast": False,
+    "cb_palette": False,
+    "log_pt": 10,
 }
 
 

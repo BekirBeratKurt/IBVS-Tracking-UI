@@ -53,7 +53,8 @@
 - [x] Aşama 5b — A modeli COCO yerine **MediaPipe yüz tespiti** (K9). `mediapipe==1.5.0` kuruldu (yanında `opencv-contrib-python` geldi, OpenCV sorunsuz). Sahte ESP ile denendi: yüz tespiti ~3,6 ms, kutu koordinatları doğru. **Gerçek cihazla henüz denenmedi.**
 - [x] Aşama 5b sonucu: kullanıcı gerçek cihazla yüz takibini denedi, **çalışıyor ama takip yavaş** → PID ayarı (2026-12-23).
 - [x] Aşama 6 — **PID Settings sayfası** (`app/ui/pid_page.py`): başlıktaki PID tuşu ana sayfa ↔ PID sayfası (başlık ve log iki sayfada da görünür). X/Y için kp/ki/kd (0–1000, ondalık nokta), OKU (`$P,X`) / UYGULA (`$P,X,kp,ki,kd` → `$OK,P` sonrası geri okuyup doğrular) / TÜMÜNÜ OKU / VARSAYILANLARA DÖN (`$P,D`, onaylı). Cevap göstergesi (UYGULANDI / REDDEDİLDİ + sebep / CEVAP GELMEDİ 2 s). Birim açıklaması. Küçük canlı görüntü + pyqtgraph: ex/ey (her kare, ±0.03 ölü bölge çizgisi) ve pan/tilt ($ST, 1 Hz), son 10 s. Sayfada eş TAKİP tuşu. Sahte ESP cevaplarıyla denendi. **Gerçek cihazla henüz denenmedi.**
-- [ ] Aşama 7 — Seçenekler paneli (erişilebilirlik).
+- [x] Aşama 6 sonucu: kullanıcı PID sayfasını onayladı (2026-12-23).
+- [x] Aşama 7 — **Seçenekler paneli** (`app/ui/options_dialog.py`, ⚙ tuşu): arayüz/yazı ölçeği %100 / %125 / %150 (>%100'de bağlantı kontrolleri başlığın 2. satırına iner), yüksek kontrast, renk körü paleti (Okabe-Ito: OK mavi, uyarı sarı, hata turuncu-kızıl; simge+metin her zaman var), log yazı boyutu 8–18 pt. Anında uygulanır, `settings.json`'a kaydedilir. `theme.apply()` ile tema canlı yeniden üretilir. "Animasyonları azalt" eklenmedi: arayüzde animasyon / yanıp sönme yok. Bilinen sınır: %150'de 1080p ekranda sol paneldeki satırlar sıkışıyor. Sahte ESP ile denendi.
 - [ ] Aşama C — Veri toplama aracı (`/capture` / stream), etiketleme, Colab eğitimi, entegrasyon.
 
 ## Açık sorular

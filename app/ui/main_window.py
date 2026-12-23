@@ -11,7 +11,7 @@ from datetime import datetime
 import serial
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QShortcut
-from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
                                QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -22,6 +22,7 @@ from ..detect import registry
 from ..core.status_poller import StatusPoller
 from ..core.stream import StreamReader
 from . import theme
+from .options_dialog import OptionsDialog
 from .pid_page import PidPage
 from .widgets import CommandLine, KeyValueGrid, Panel, StatusIndicator, VideoView
 
@@ -50,6 +51,8 @@ class MainWindow(QMainWindow):
         self._last_st_t = 0.0
         self._last_slow = 0.0
         self._last_res_seq = -1
+        self._scaled_widths: list[tuple[QWidget, int]] = []
+        self._options_dialog: OptionsDialog | None = None
 
         # Kontrol döngüsü (tespit + $E/$N), arayüzden bağımsız thread
         self.loop = ControlLoop(self.serial)
@@ -91,6 +94,9 @@ class MainWindow(QMainWindow):
         self._timer = QTimer(self, interval=UI_TICK_MS, timeout=self._tick)
         self._timer.start()
 
+        self.btn_options.clicked.connect(self._open_options)
+        self._apply_options(self._options(), save=False)
+
         self.log("SYS", "Arayüz başlatıldı")
         self._refresh_ports()
 
@@ -98,9 +104,17 @@ class MainWindow(QMainWindow):
     def _build_header(self) -> QFrame:
         h = QFrame()
         h.setObjectName("Header")
-        row = QHBoxLayout(h)
-        row.setContentsMargins(14, 8, 14, 8)
+        # İki satırlı başlık: %100 ölçekte her şey üst satırda; daha büyük ölçekte bağlantı
+        # kontrolleri (ESP / PORT) alt satıra iner ki başlık tek satıra sığmaya zorlanmasın.
+        self._hdr_outer = QVBoxLayout(h)
+        self._hdr_outer.setContentsMargins(14, 8, 14, 8)
+        row = QHBoxLayout()
         row.setSpacing(10)
+        self._hdr_outer.addLayout(row)
+        self._hdr_top = row
+        self._hdr_bottom = QHBoxLayout()
+        self._hdr_bottom.addStretch(1)
+        self._hdr_outer.addLayout(self._hdr_bottom)
 
         titles = QVBoxLayout()
         titles.setSpacing(0)
@@ -113,43 +127,49 @@ class MainWindow(QMainWindow):
         row.addLayout(titles)
         row.addSpacing(24)
 
+        self._conn_index = row.count()
+        self.conn_box = QWidget()
+        crow = QHBoxLayout(self.conn_box)
+        crow.setContentsMargins(0, 0, 0, 0)
+        crow.setSpacing(10)
         # --- Stream bağlantısı
-        row.addWidget(self._field_label("ESP"))
+        crow.addWidget(self._field_label("ESP"))
         self.host_field = QLineEdit(self.cfg["esp_host"])
         self.host_field.setObjectName("HostField")
-        self.host_field.setFixedWidth(160)
+        self._fix_width(self.host_field, 160)
         self.host_field.setToolTip("ESP adı ya da IP adresi (ör. trackbot.local, 192.168.1.42)")
         self.host_field.returnPressed.connect(lambda: self.btn_stream.click())
-        row.addWidget(self.host_field)
+        crow.addWidget(self.host_field)
         self.btn_stream = QPushButton("BAĞLAN")
         self.btn_stream.setCheckable(True)
-        self.btn_stream.setFixedWidth(90)
+        self._fix_width(self.btn_stream, 90)
         self.btn_stream.toggled.connect(self._on_stream_toggled)
-        row.addWidget(self.btn_stream)
+        crow.addWidget(self.btn_stream)
         self.ind_stream = StatusIndicator("KAPALI", "unknown")
-        self.ind_stream.setFixedWidth(130)
-        row.addWidget(self.ind_stream)
+        self._fix_width(self.ind_stream, 130)
+        crow.addWidget(self.ind_stream)
 
-        row.addSpacing(14)
+        crow.addSpacing(14)
 
         # --- Seri port bağlantısı
-        row.addWidget(self._field_label("PORT"))
+        crow.addWidget(self._field_label("PORT"))
         self.port_combo = QComboBox()
-        self.port_combo.setFixedWidth(110)
-        row.addWidget(self.port_combo)
+        self._fix_width(self.port_combo, 110)
+        crow.addWidget(self.port_combo)
         btn_refresh = QPushButton("TARA")
         btn_refresh.setToolTip("Portları yeniden tara")
         btn_refresh.clicked.connect(self._refresh_ports)
-        row.addWidget(btn_refresh)
+        crow.addWidget(btn_refresh)
         self.btn_serial = QPushButton("BAĞLAN")
         self.btn_serial.setCheckable(True)
-        self.btn_serial.setFixedWidth(90)
+        self._fix_width(self.btn_serial, 90)
         self.btn_serial.toggled.connect(self._on_serial_toggled)
-        row.addWidget(self.btn_serial)
+        crow.addWidget(self.btn_serial)
         self.ind_serial = StatusIndicator("KAPALI", "unknown")
-        self.ind_serial.setFixedWidth(130)
-        row.addWidget(self.ind_serial)
+        self._fix_width(self.ind_serial, 130)
+        crow.addWidget(self.ind_serial)
 
+        row.addWidget(self.conn_box)
         row.addSpacing(14)
         self.ind_mode = StatusIndicator("MOD —", "unknown")
         row.addWidget(self.ind_mode)
@@ -189,6 +209,42 @@ class MainWindow(QMainWindow):
         self.clock.setObjectName("Clock")
         row.addWidget(self.clock)
         return h
+
+    def _fix_width(self, w: QWidget, base: int):
+        """Sabit genişlik; arayüz ölçeği değişince yeniden hesaplanır."""
+        self._scaled_widths.append((w, base))
+        w.setFixedWidth(base)
+
+    # ================================================================ seçenekler
+    def _options(self) -> dict:
+        return {k: self.cfg[k] for k in ("ui_scale", "high_contrast", "cb_palette", "log_pt")}
+
+    def _open_options(self):
+        if self._options_dialog is None:
+            self._options_dialog = OptionsDialog(self._options(), self._apply_options, self)
+        self._options_dialog.show()
+        self._options_dialog.raise_()
+        self._options_dialog.activateWindow()
+
+    def _apply_options(self, opts: dict, save: bool = True):
+        self.cfg.update(opts)
+        QApplication.instance().setStyleSheet(
+            theme.apply(opts["ui_scale"], opts["high_contrast"], opts["cb_palette"], opts["log_pt"]))
+        for w, base in self._scaled_widths:
+            w.setFixedWidth(round(base * opts["ui_scale"]))
+        self._layout_header(two_rows=opts["ui_scale"] > 1.0)
+        self.update()
+        if save:
+            settings.save(self.cfg)
+
+    def _layout_header(self, two_rows: bool):
+        self._hdr_top.removeWidget(self.conn_box)
+        self._hdr_bottom.removeWidget(self.conn_box)
+        if two_rows:
+            self._hdr_bottom.insertWidget(0, self.conn_box)
+        else:
+            self._hdr_top.insertWidget(self._conn_index, self.conn_box)
+        self._hdr_outer.setSpacing(6 if two_rows else 0)
 
     @staticmethod
     def _field_label(text: str) -> QLabel:

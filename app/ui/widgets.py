@@ -155,7 +155,7 @@ class VideoView(QWidget):
 
     def _draw_detections(self, p: QPainter, r: QRectF):
         f = QFont(self.font())
-        f.setPointSize(9)
+        f.setPointSizeF(9 * theme.SCALE)
         p.setFont(f)
         # tüm tespitler: ince gri
         p.setPen(QPen(QColor(theme.INFO), 1, Qt.DashLine))
@@ -215,7 +215,7 @@ class VideoView(QWidget):
 
     def _draw_readout(self, p: QPainter, r: QRectF):
         f = QFont(self.font())
-        f.setPointSize(10)
+        f.setPointSizeF(10 * theme.SCALE)
         p.setFont(f)
         ex = "—" if self.ex is None else f"{self.ex:+.3f}"
         ey = "—" if self.ey is None else f"{self.ey:+.3f}"
@@ -226,7 +226,7 @@ class VideoView(QWidget):
             self._label(p, QPointF(r.right() - 10, r.top() + 10), f"{symbol} {self.info_right}", color, left=False)
 
         if self.status_text:
-            f.setPointSize(16)
+            f.setPointSizeF(16 * theme.SCALE)
             f.setBold(True)
             f.setLetterSpacing(QFont.AbsoluteSpacing, 4)
             p.setFont(f)
