@@ -57,6 +57,7 @@
 - [x] Aşama 6 sonucu: kullanıcı PID sayfasını onayladı (2026-12-23).
 - [x] Aşama 7 — **Seçenekler paneli** (`app/ui/options_dialog.py`, ⚙ tuşu): arayüz/yazı ölçeği %100 / %125 / %150 (>%100'de bağlantı kontrolleri başlığın 2. satırına iner), yüksek kontrast, renk körü paleti (Okabe-Ito: OK mavi, uyarı sarı, hata turuncu-kızıl; simge+metin her zaman var), log yazı boyutu 8–18 pt. Anında uygulanır, `settings.json`'a kaydedilir. `theme.apply()` ile tema canlı yeniden üretilir. "Animasyonları azalt" eklenmedi: arayüzde animasyon / yanıp sönme yok. Bilinen sınır: %150'de 1080p ekranda sol paneldeki satırlar sıkışıyor. Sahte ESP ile denendi.
 - [x] Aşama 8 — **C = el tespiti** (K10): `app/detect/mp_hand.py`, `Detection`'a takip noktası (`center`) ve çizim noktaları (`points`) eklendi, HUD eklem noktalarını çiziyor. Sahte ESP ile denendi: 76/76 karede `$E`, ~18 ms. **Kullanıcı gerçek cihazla denedi: el takibi düzgün (2026-12-23).** Model tuşlarından A/C önekleri kaldırıldı: `YÜZ | EL`.
+- [x] Aşama 9 — **Masaüstü kısayolu**: `tools/create_shortcut.ps1` (masaüstüne `IBVS TrackBot.lnk`, `.venv\Scripts\pythonw.exe -m app.main`, konsolsuz), `tools/make_icon.py` → `assets/icon.ico` (bordo nişangah). `app/main.py`: pythonw'da çıktı/hata `logs/app.log`'a, pencere simgesi, görev çubuğu kimliği (`IBVS.TrackBot`). Kısayolla açılış denendi: çalışıyor, log temiz.
 - [ ] ~~Aşama C — uçak modeli eğitimi~~ → kullanıcı kararıyla iptal (K10). Gerekirse: veri toplama (`/capture`), etiketleme, Colab, `yolo.YoloDetector`.
 
 ## Açık sorular

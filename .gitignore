@@ -20,3 +20,6 @@ settings.local.json
 settings.json
 *.tflite
 *.task
+
+# Uygulama log dosyaları (masaüstü kısayolu ile çalışırken)
+logs/
