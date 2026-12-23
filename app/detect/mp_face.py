@@ -17,7 +17,7 @@ CONF = 0.6  # 0.5'te uzak / küçük yüzlü karelerde yanlış tespit görüld�
 
 
 class MediaPipeFaceDetector(Detector):
-    name = "A · YÜZ (MediaPipe)"
+    name = "YÜZ (MediaPipe)"
     device_name = "CPU (MediaPipe)"
 
     def __init__(self):

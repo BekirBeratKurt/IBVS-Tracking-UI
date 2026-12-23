@@ -15,6 +15,7 @@
 | K6 | 2026-12-23 | **Ücretli / ticari lisanslı ürün yok.** Sadece ücretsiz araçlar: Ultralytics (AGPL, ders projesi için ücretsiz), OpenCV, PyTorch, Colab ücretsiz katman, CVAT / Label Studio. |
 | K8 | 2026-12-23 | A ↔ C yapısı korunuyor. **Sıra: önce arayüz, model eğitimi (C) en son.** Kullanıcı A modellerini önce kendisi deneyecek (`tools/test_model_a.py`, arayüzde de A seçili çalışacak). |
 | K9 | 2026-12-23 | **Model A = MediaPipe yüz tespiti (test amaçlı), COCO kaldırıldı.** BlazeFace short-range (`models/blaze_face_short_range.tflite`, Apache-2.0, CPU, ~2–4 ms), güven eşiği 0.6. Kayıt: `app/detect/registry.py`. |
+| K10 | 2026-12-23 | **Model C eğitimi yapılmıyor; C = MediaPipe el tespiti** (HandLandmarker, `models/hand_landmarker.task`, Apache-2.0, CPU ~18 ms). Takip noktası avuç merkezi (bilek + 4 parmak kökü). IMAGE kipi (VIDEO kipi aynı karede eli bir bulup bir kaçırdı). Eşik 0.3 (0.5'te JPEG gürültüsüyle 10/30 kare; 0.3'te 30/30, yüz/uçak görsellerinde yanlış el yok). YOLO kodu (`yolo.py`) ileride gerekirse diye duruyor. |
 | K7 | 2026-12-23 | Donanım: **RTX 3060 Laptop (6 GB)**, Python 3.13, PyTorch 2.14 + CUDA 12.6. Çıkarım PC GPU'sunda, eğitim Colab'da. |
 
 ## Aşama 1 sonuçları — Model A (2026-12-23)
@@ -55,7 +56,8 @@
 - [x] Aşama 6 — **PID Settings sayfası** (`app/ui/pid_page.py`): başlıktaki PID tuşu ana sayfa ↔ PID sayfası (başlık ve log iki sayfada da görünür). X/Y için kp/ki/kd (0–1000, ondalık nokta), OKU (`$P,X`) / UYGULA (`$P,X,kp,ki,kd` → `$OK,P` sonrası geri okuyup doğrular) / TÜMÜNÜ OKU / VARSAYILANLARA DÖN (`$P,D`, onaylı). Cevap göstergesi (UYGULANDI / REDDEDİLDİ + sebep / CEVAP GELMEDİ 2 s). Birim açıklaması. Küçük canlı görüntü + pyqtgraph: ex/ey (her kare, ±0.03 ölü bölge çizgisi) ve pan/tilt ($ST, 1 Hz), son 10 s. Sayfada eş TAKİP tuşu. Sahte ESP cevaplarıyla denendi. **Gerçek cihazla henüz denenmedi.**
 - [x] Aşama 6 sonucu: kullanıcı PID sayfasını onayladı (2026-12-23).
 - [x] Aşama 7 — **Seçenekler paneli** (`app/ui/options_dialog.py`, ⚙ tuşu): arayüz/yazı ölçeği %100 / %125 / %150 (>%100'de bağlantı kontrolleri başlığın 2. satırına iner), yüksek kontrast, renk körü paleti (Okabe-Ito: OK mavi, uyarı sarı, hata turuncu-kızıl; simge+metin her zaman var), log yazı boyutu 8–18 pt. Anında uygulanır, `settings.json`'a kaydedilir. `theme.apply()` ile tema canlı yeniden üretilir. "Animasyonları azalt" eklenmedi: arayüzde animasyon / yanıp sönme yok. Bilinen sınır: %150'de 1080p ekranda sol paneldeki satırlar sıkışıyor. Sahte ESP ile denendi.
-- [ ] Aşama C — Veri toplama aracı (`/capture` / stream), etiketleme, Colab eğitimi, entegrasyon.
+- [x] Aşama 8 — **C = el tespiti** (K10): `app/detect/mp_hand.py`, `Detection`'a takip noktası (`center`) ve çizim noktaları (`points`) eklendi, HUD eklem noktalarını çiziyor. Sahte ESP ile denendi: 76/76 karede `$E`, ~18 ms. **Kullanıcı gerçek cihazla denedi: el takibi düzgün (2026-12-23).** Model tuşlarından A/C önekleri kaldırıldı: `YÜZ | EL`.
+- [ ] ~~Aşama C — uçak modeli eğitimi~~ → kullanıcı kararıyla iptal (K10). Gerekirse: veri toplama (`/capture`), etiketleme, Colab, `yolo.YoloDetector`.
 
 ## Açık sorular
 

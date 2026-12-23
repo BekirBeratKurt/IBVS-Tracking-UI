@@ -1,6 +1,6 @@
 """Tespit modülleri için ortak arayüz. Arayüz ve haberleşme kodu sadece bunu bilir;
 hangi model kullanılırsa kullanılsın (renk eşikleme, YOLO, ...) aynı biçimde sonuç döner."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass
@@ -11,14 +11,16 @@ class Detection:
     y2: float
     conf: float
     label: str = ""
+    center: tuple[float, float] | None = None   # takip noktası; yoksa kutu merkezi
+    points: list[tuple[float, float]] = field(default_factory=list)  # çizim için (ör. el eklemleri)
 
     @property
     def cx(self) -> float:
-        return (self.x1 + self.x2) / 2
+        return self.center[0] if self.center else (self.x1 + self.x2) / 2
 
     @property
     def cy(self) -> float:
-        return (self.y1 + self.y2) / 2
+        return self.center[1] if self.center else (self.y1 + self.y2) / 2
 
 
 class Detector:

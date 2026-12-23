@@ -493,7 +493,7 @@ class MainWindow(QMainWindow):
 
     def _select_model(self, key: str):
         self.loop.request_model(key)
-        self.log("SYS", f"Model seçildi: {key} (yükleniyor…)")
+        self.log("SYS", f"Model seçildi: {registry.LABELS[key][0]} (yükleniyor…)")
 
     def _set_track_button(self, on: bool):
         self.btn_track.blockSignals(True)

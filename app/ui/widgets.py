@@ -165,6 +165,7 @@ class VideoView(QWidget):
             a, b = self._to_view(r, d.x1, d.y1), self._to_view(r, d.x2, d.y2)
             p.drawRect(QRectF(a, b))
             p.drawText(a + QPointF(2, -4), f"{d.conf:.2f}")
+            self._draw_points(p, r, d, QColor(theme.INFO))
 
         t = self.target
         if t is None:
@@ -185,6 +186,17 @@ class VideoView(QWidget):
             p.drawLine(QPointF(cx, cy), QPointF(cx, cy + dy * L))
         p.drawEllipse(tc, 4, 4)
         p.drawText(box.topLeft() + QPointF(0, -6), f"HEDEF {t.conf:.2f}")
+        self._draw_points(p, r, t, color)
+
+    def _draw_points(self, p: QPainter, r: QRectF, d, color: QColor):
+        """Eklem noktaları (el gibi) varsa küçük noktalar olarak çiz."""
+        if not d.points:
+            return
+        p.setPen(Qt.NoPen)
+        p.setBrush(color)
+        for x, y in d.points:
+            p.drawEllipse(self._to_view(r, x, y), 2.2, 2.2)
+        p.setBrush(Qt.NoBrush)
 
     def _draw_grid(self, p: QPainter, r: QRectF):
         p.setPen(QPen(QColor(theme.BORDER), 1))

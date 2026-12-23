@@ -19,3 +19,4 @@ settings.local.json
 # Kullanıcı ayarları (COM port, ESP adresi)
 settings.json
 *.tflite
+*.task
