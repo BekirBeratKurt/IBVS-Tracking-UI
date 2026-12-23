@@ -109,9 +109,17 @@ class VideoView(QWidget):
         self.status_text = "SİNYAL YOK"
         self.ex: float | None = None
         self.ey: float | None = None
+        self.detections = []          # Detection listesi (kare piksel koordinatları)
+        self.target = None            # kilitli hedef (Detection) ya da None
+        self.info_right = ""          # sağ üst: takip durumu
+        self.info_right_state = "unknown"
 
     def set_image(self, image: QImage | None):
         self._image = image
+        self.update()
+
+    def set_overlay(self, detections=(), target=None, ex=None, ey=None):
+        self.detections, self.target, self.ex, self.ey = list(detections), target, ex, ey
         self.update()
 
     def _video_rect(self) -> QRectF:
@@ -132,6 +140,7 @@ class VideoView(QWidget):
 
         if self._image is not None:
             p.drawImage(r, self._image)
+            self._draw_detections(p, r)
         else:
             self._draw_grid(p, r)
 
@@ -139,6 +148,43 @@ class VideoView(QWidget):
         self._draw_crosshair(p, r)
         self._draw_readout(p, r)
         p.end()
+
+    def _to_view(self, r: QRectF, x: float, y: float) -> QPointF:
+        s = r.width() / self._image.width()
+        return QPointF(r.left() + x * s, r.top() + y * s)
+
+    def _draw_detections(self, p: QPainter, r: QRectF):
+        f = QFont(self.font())
+        f.setPointSize(9)
+        p.setFont(f)
+        # tüm tespitler: ince gri
+        p.setPen(QPen(QColor(theme.INFO), 1, Qt.DashLine))
+        for d in self.detections:
+            if d is self.target:
+                continue
+            a, b = self._to_view(r, d.x1, d.y1), self._to_view(r, d.x2, d.y2)
+            p.drawRect(QRectF(a, b))
+            p.drawText(a + QPointF(2, -4), f"{d.conf:.2f}")
+
+        t = self.target
+        if t is None:
+            return
+        a, b = self._to_view(r, t.x1, t.y1), self._to_view(r, t.x2, t.y2)
+        box = QRectF(a, b)
+        color = QColor(theme.TARGET)
+        # hata vektörü: merkez → hedef
+        c, tc = r.center(), self._to_view(r, t.cx, t.cy)
+        p.setPen(QPen(color, 1, Qt.DashLine))
+        p.drawLine(c, tc)
+        # hedef çerçevesi (köşe parantezleri) + merkez noktası
+        p.setPen(QPen(color, 2))
+        L = max(8.0, min(box.width(), box.height()) * 0.25)
+        for cx, cy, dx, dy in ((box.left(), box.top(), 1, 1), (box.right(), box.top(), -1, 1),
+                               (box.left(), box.bottom(), 1, -1), (box.right(), box.bottom(), -1, -1)):
+            p.drawLine(QPointF(cx, cy), QPointF(cx + dx * L, cy))
+            p.drawLine(QPointF(cx, cy), QPointF(cx, cy + dy * L))
+        p.drawEllipse(tc, 4, 4)
+        p.drawText(box.topLeft() + QPointF(0, -6), f"HEDEF {t.conf:.2f}")
 
     def _draw_grid(self, p: QPainter, r: QRectF):
         p.setPen(QPen(QColor(theme.BORDER), 1))
@@ -171,10 +217,13 @@ class VideoView(QWidget):
         f = QFont(self.font())
         f.setPointSize(10)
         p.setFont(f)
-        p.setPen(QColor(theme.TEXT_DIM))
         ex = "—" if self.ex is None else f"{self.ex:+.3f}"
         ey = "—" if self.ey is None else f"{self.ey:+.3f}"
-        p.drawText(QPointF(r.left() + 14, r.top() + 24), f"ex {ex}   ey {ey}")
+        self._label(p, QPointF(r.left() + 10, r.top() + 10), f"ex {ex}   ey {ey}", theme.TEXT, left=True)
+
+        if self.info_right:
+            color, symbol = theme.STATUS_STYLE[self.info_right_state]
+            self._label(p, QPointF(r.right() - 10, r.top() + 10), f"{symbol} {self.info_right}", color, left=False)
 
         if self.status_text:
             f.setPointSize(16)
@@ -184,3 +233,14 @@ class VideoView(QWidget):
             p.setPen(QColor(theme.WARN))
             box = QRectF(r.left(), r.bottom() - 70, r.width(), 40)
             p.drawText(box, Qt.AlignCenter, f"▲ {self.status_text}")
+
+    def _label(self, p: QPainter, anchor: QPointF, text: str, color: str, left: bool):
+        """Görüntü üstünde okunur kalsın diye yarı saydam koyu zeminli yazı."""
+        fm = p.fontMetrics()
+        w, h = fm.horizontalAdvance(text) + 14, fm.height() + 8
+        x = anchor.x() if left else anchor.x() - w
+        bg = QColor(theme.PANEL_BG_DEEP)
+        bg.setAlpha(190)
+        p.fillRect(QRectF(x, anchor.y(), w, h), bg)
+        p.setPen(QColor(color))
+        p.drawText(QRectF(x, anchor.y(), w, h), Qt.AlignCenter, text)

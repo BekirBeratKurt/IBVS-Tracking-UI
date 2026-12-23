@@ -23,6 +23,7 @@ ERR = "#FF4A3D"
 UNKNOWN = "#5A5E66"
 
 INFO = "#B9BCC4"
+TARGET = "#4FE08A"   # görüntü üzerindeki kilitli hedef (video üstünde okunur olsun diye parlak)
 
 # Durum → (renk, simge)
 STATUS_STYLE = {
@@ -131,6 +132,29 @@ QComboBox QAbstractItemView {{
     background: {PANEL_BG};
     border: 1px solid {ACCENT};
     selection-background-color: {ACCENT};
+}}
+QSpinBox, QDoubleSpinBox {{
+    background: {PANEL_BG_DEEP};
+    border: 1px solid {BORDER};
+    padding: 4px 6px;
+}}
+QSpinBox:focus, QDoubleSpinBox:focus {{
+    border-color: {ACCENT_HI};
+}}
+QSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{
+    width: 0;
+    border: none;
+}}
+QPushButton#TrackButton {{
+    font-size: 12pt;
+    font-weight: bold;
+    letter-spacing: 3px;
+    padding: 12px;
+    border: 1px solid {ACCENT_HI};
+}}
+QPushButton#TrackButton:checked {{
+    background: {ACCENT};
+    color: #FFFFFF;
 }}
 QLabel#FieldLabel {{
     color: {TEXT_DIM};

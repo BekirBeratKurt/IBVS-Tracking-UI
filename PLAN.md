@@ -14,6 +14,7 @@
 | K5 | 2026-12-23 | Arayüzde **A ↔ C model geçiş tuşu** olacak. Tespit modülü değiştirilebilir yapıda olacak, arayüz ve haberleşme koduna dokunulmadan model değişecek. |
 | K6 | 2026-12-23 | **Ücretli / ticari lisanslı ürün yok.** Sadece ücretsiz araçlar: Ultralytics (AGPL, ders projesi için ücretsiz), OpenCV, PyTorch, Colab ücretsiz katman, CVAT / Label Studio. |
 | K8 | 2026-12-23 | A ↔ C yapısı korunuyor. **Sıra: önce arayüz, model eğitimi (C) en son.** Kullanıcı A modellerini önce kendisi deneyecek (`tools/test_model_a.py`, arayüzde de A seçili çalışacak). |
+| K9 | 2026-12-23 | **Model A = MediaPipe yüz tespiti (test amaçlı), COCO kaldırıldı.** BlazeFace short-range (`models/blaze_face_short_range.tflite`, Apache-2.0, CPU, ~2–4 ms), güven eşiği 0.6. Kayıt: `app/detect/registry.py`. |
 | K7 | 2026-12-23 | Donanım: **RTX 3060 Laptop (6 GB)**, Python 3.13, PyTorch 2.14 + CUDA 12.6. Çıkarım PC GPU'sunda, eğitim Colab'da. |
 
 ## Aşama 1 sonuçları — Model A (2026-12-23)
@@ -30,10 +31,10 @@
 ## Tespit tasarımı (taslak)
 
 - Ortak arayüz: `Detector.detect(frame) -> list[Detection]` (kutu, güven, merkez).
-- `CocoYoloDetector` (A): COCO ön-eğitimli YOLO nano, sadece `airplane` sınıfı (COCO id 4).
-- `CustomYoloDetector` (C): Colab'da eğitilmiş tek sınıflı ağırlık.
+- `registry.py`: düğme anahtarı → dedektör. Yeni hedef türü = bir satır.
+- A: `mp_face.MediaPipeFaceDetector` (yüz, test). C: `yolo.YoloDetector` (`models/airplane_c.pt`, Colab'da eğitilecek).
 - Model geçişi çalışırken yapılabilir; tespit thread'i bir sonraki karede yeni modele geçer. C ağırlığı yoksa tuş pasif görünür.
-- Tespitin üstünde **hedef kilidi**: önceki hedefe en yakın kutuyu seç, kısa kayıplarda birkaç kare tolerans. Birden çok uçak olursa hangisinin seçileceği → açık soru.
+- Tespitin üstünde **hedef kilidi**: önceki hedefe en yakın kutuyu seç, kısa kayıplarda birkaç kare tolerans. İlk kilit: en yüksek güvenli tespit.
 - Kare başına tespit süresi ölçülüp arayüzde gösterilecek (hedef: ≥ 15 Hz döngü).
 
 ## Bilinen riskler
@@ -47,12 +48,14 @@
 - [x] **Aşama 1 — Model A hızlı testi (arayüzsüz):** `.venv`, `.gitignore`, `requirements.txt`, `tools/test_model_a.py`. Sonuç: A yetersiz (yukarıda). Stream kipi hazır, ESP ile henüz denenmedi.
 - [x] Aşama 2 — Arayüz kütüphanesi: **PySide6** (LGPL) + grafikler için `pyqtgraph` (MIT). Kullanıcı onayladı.
 - [x] Aşama 3 — Ana pencere iskeleti (`app/`): tam ekran, bordo tema, başlık (stream / seri / mod durumu, A↔C model seçici, PID, seçenekler, saat), cihaz bilgileri, canlı görüntü (HUD: köşe çerçeveleri, nişangah, ex/ey, "SİNYAL YOK"), hata bitleri, log + komut satırı + "$E göster" seçeneği. Veri bağlantısı yok. Çalıştırma: `.venv\Scripts\python -m app.main` (F11 tam ekran, Ctrl+Q çıkış). → **Kullanıcı yerleşimi onayladı (2026-12-23).**
-- [x] Aşama 4 — Bağlantılar (`app/core/`): `protocol.py` (checksum, build, parse, komut çevirme), `stream.py` (en son kare, yeniden bağlanma, FPS), `serial_link.py` (DTR/RTS kapalı, okuma thread'i, kilitli yazma, olay kuyruğu), `status_poller.py` (/status 1 Hz), `settings.py` (`settings.json`). Başlıkta bağlantı kontrolleri (karar: seçenek **a**): ESP adresi + BAĞLAN/KES, COM portu + TARA + BAĞLAN/KES. Kapanışta `$H`. Sahte ESP sunucusu (stream + /status) ve enjekte edilmiş seri mesajlarla denendi. **Gerçek ESP ve gerçek seri portla henüz denenmedi.**
-- [ ] Aşama 5 — Tespit thread'i (A/C) + kontrol döngüsü (`$E` / `$N`), hedef kilidi, HUD'da hedef kutusu / hata vektörü, tespit süresi ve `$E` hızı.
-- [ ] Aşama 6+ — PID sayfası, seçenekler paneli.
+- [x] Aşama 4 — Bağlantılar (`app/core/`): `protocol.py` (checksum, build, parse, komut çevirme), `stream.py` (en son kare, yeniden bağlanma, FPS), `serial_link.py` (DTR/RTS kapalı, okuma thread'i, kilitli yazma, olay kuyruğu), `status_poller.py` (/status 1 Hz), `settings.py` (`settings.json`). Başlıkta bağlantı kontrolleri (karar: seçenek **a**): ESP adresi + BAĞLAN/KES, COM portu + TARA + BAĞLAN/KES. Kapanışta `$H`. Sahte ESP sunucusu (stream + /status) ve enjekte edilmiş seri mesajlarla denendi. **Kullanıcı gerçek cihazla test etti: başarılı (2026-12-23).**
+- [x] Aşama 5 — `app/detect/` (`base.py` ortak arayüz, `yolo.py` A: `models/yolo11n.pt` sınıf 4 / C: `models/airplane_c.pt`), `app/core/control_loop.py` (ayrı thread: kare → tespit → kilit → `$E`/`$N`, takip kapalıyken sadece tespit), `app/core/target_lock.py`. Kararlar: **ilk kilit en yüksek güvenli tespit**, sonra en yakın (0,5 s hafıza); **TAKİP BAŞLAT/DURDUR** (`$T` + akış / akış durur + `$H`); **hızlı komutlar** (TRACK, HOME, DURUM, PAN/TILT + GİT) KOMUTLAR panelinde. `$A`/`$H` PC takibini de durdurur. HUD: tüm kutular, kilitli hedef, hata vektörü, ex/ey, HEDEF YOK / MODEL YÜKLENİYOR, TAKİP AKTİF/KAPALI. Sahte ESP + sahte seri port ile denendi: A modeli GPU'da ~16 ms, `$E` ≈ kare hızı, ex/ey doğru, kapanışta `$H`. **Gerçek cihazla henüz denenmedi.**
+- [x] Aşama 5b — A modeli COCO yerine **MediaPipe yüz tespiti** (K9). `mediapipe==1.5.0` kuruldu (yanında `opencv-contrib-python` geldi, OpenCV sorunsuz). Sahte ESP ile denendi: yüz tespiti ~3,6 ms, kutu koordinatları doğru. **Gerçek cihazla henüz denenmedi.**
+- [x] Aşama 5b sonucu: kullanıcı gerçek cihazla yüz takibini denedi, **çalışıyor ama takip yavaş** → PID ayarı (2026-12-23).
+- [x] Aşama 6 — **PID Settings sayfası** (`app/ui/pid_page.py`): başlıktaki PID tuşu ana sayfa ↔ PID sayfası (başlık ve log iki sayfada da görünür). X/Y için kp/ki/kd (0–1000, ondalık nokta), OKU (`$P,X`) / UYGULA (`$P,X,kp,ki,kd` → `$OK,P` sonrası geri okuyup doğrular) / TÜMÜNÜ OKU / VARSAYILANLARA DÖN (`$P,D`, onaylı). Cevap göstergesi (UYGULANDI / REDDEDİLDİ + sebep / CEVAP GELMEDİ 2 s). Birim açıklaması. Küçük canlı görüntü + pyqtgraph: ex/ey (her kare, ±0.03 ölü bölge çizgisi) ve pan/tilt ($ST, 1 Hz), son 10 s. Sayfada eş TAKİP tuşu. Sahte ESP cevaplarıyla denendi. **Gerçek cihazla henüz denenmedi.**
+- [ ] Aşama 7 — Seçenekler paneli (erişilebilirlik).
 - [ ] Aşama C — Veri toplama aracı (`/capture` / stream), etiketleme, Colab eğitimi, entegrasyon.
 
 ## Açık sorular
 
-- Kadrajda birden fazla uçak varsa hangisi takip edilsin? (en büyük / en güvenli / ilk kilitlenen / kullanıcı tıklayarak seçer)
-- A işe yaramadığına göre arayüzdeki model geçiş tuşu neyle neyi değiştirsin? (bkz. sohbet önerileri)
+- (şu an yok)

@@ -12,19 +12,24 @@ import serial
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel,
-                               QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+                               QLineEdit, QMainWindow, QPlainTextEdit, QPushButton, QSpinBox,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from ..core import protocol, settings
+from ..core.control_loop import ControlLoop
 from ..core.serial_link import SerialLink, available_ports
+from ..detect import registry
 from ..core.status_poller import StatusPoller
 from ..core.stream import StreamReader
 from . import theme
+from .pid_page import PidPage
 from .widgets import CommandLine, KeyValueGrid, Panel, StatusIndicator, VideoView
 
 UI_TICK_MS = 30          # arayüz yenileme (~33 Hz)
 SLOW_TICK_S = 0.5        # gösterge yenileme
 ST_STALE_S = 3.0         # bu süredir $ST gelmediyse ESP verisi eski sayılır
 MAX_EVENTS_PER_TICK = 300
+RESULT_FRESH_S = 0.5     # tespit sonucu bundan eskiyse ham stream karesi gösterilir
 
 MODE_STATE = {"TRACK": "ok", "MANUAL": "info", "HOME": "info", "TIMEOUT": "warn"}
 
@@ -44,6 +49,12 @@ class MainWindow(QMainWindow):
         self._last_st: protocol.Status | None = None
         self._last_st_t = 0.0
         self._last_slow = 0.0
+        self._last_res_seq = -1
+
+        # Kontrol döngüsü (tespit + $E/$N), arayüzden bağımsız thread
+        self.loop = ControlLoop(self.serial)
+        self.loop.request_model("A")
+        self.loop.start()
 
         root = QWidget()
         root.setObjectName("Root")
@@ -54,12 +65,23 @@ class MainWindow(QMainWindow):
 
         lay.addWidget(self._build_header())
 
-        middle = QHBoxLayout()
+        main_page = QWidget()
+        middle = QHBoxLayout(main_page)
+        middle.setContentsMargins(0, 0, 0, 0)
         middle.setSpacing(8)
-        middle.addWidget(self._build_device_panel(), 18)
+        left = QVBoxLayout()
+        left.setSpacing(8)
+        left.addWidget(self._build_device_panel(), 1)
+        left.addWidget(self._build_command_panel())
+        middle.addLayout(left, 18)
         middle.addWidget(self._build_video_panel(), 64)
         middle.addWidget(self._build_error_panel(), 18)
-        lay.addLayout(middle, 70)
+        self.pid_page = PidPage(self._send_pid, self.log)
+        self.pid_page.btn_track.toggled.connect(self.btn_track.setChecked)
+        self.pages = QStackedWidget()
+        self.pages.addWidget(main_page)
+        self.pages.addWidget(self.pid_page)
+        lay.addWidget(self.pages, 70)
 
         lay.addWidget(self._build_log_panel(), 26)
 
@@ -133,17 +155,19 @@ class MainWindow(QMainWindow):
         row.addWidget(self.ind_mode)
         row.addStretch(1)
 
-        # --- Model seçici (A: hazır COCO, C: eğitilmiş özel model)
+        # --- Model seçici (A: MediaPipe yüz [test], C: eğitilmiş uçak modeli)
         row.addWidget(self._field_label("MODEL"))
         self.model_group = QButtonGroup(self)
-        self.btn_model_a = QPushButton("A · COCO")
-        self.btn_model_c = QPushButton("C · ÖZEL")
+        self.btn_model_a = QPushButton(registry.LABELS["A"][0])
+        self.btn_model_c = QPushButton(registry.LABELS["C"][0])
+        self.btn_model_a.setToolTip(registry.LABELS["A"][1])
         for b in (self.btn_model_a, self.btn_model_c):
             b.setCheckable(True)
             self.model_group.addButton(b)
         self.btn_model_a.setChecked(True)
-        self.btn_model_c.setEnabled(False)
-        self.btn_model_c.setToolTip("Eğitilmiş model ağırlığı bulunamadı (models/)")
+        self.btn_model_a.clicked.connect(lambda: self._select_model("A"))
+        self.btn_model_c.clicked.connect(lambda: self._select_model("C"))
+        self._update_model_buttons()
         seg = QHBoxLayout()
         seg.setSpacing(0)
         seg.addWidget(self.btn_model_a)
@@ -152,6 +176,9 @@ class MainWindow(QMainWindow):
 
         row.addSpacing(8)
         self.btn_pid = QPushButton("PID")
+        self.btn_pid.setCheckable(True)
+        self.btn_pid.setToolTip("PID ayar sayfası (tekrar basınca ana ekran)")
+        self.btn_pid.toggled.connect(self._on_pid_toggled)
         self.btn_options = QPushButton("⚙")
         self.btn_options.setToolTip("Seçenekler")
         row.addWidget(self.btn_pid)
@@ -200,6 +227,50 @@ class MainWindow(QMainWindow):
         p.body.addStretch(1)
         return p
 
+    # ================================================================ komut paneli
+    def _build_command_panel(self) -> Panel:
+        p = Panel("KOMUTLAR", "[05]")
+        p.body.setSpacing(8)
+
+        self.btn_track = QPushButton("▶ TAKİP BAŞLAT")
+        self.btn_track.setObjectName("TrackButton")
+        self.btn_track.setCheckable(True)
+        self.btn_track.setToolTip("Başlat: $T + her karede $E/$N gönderimi.  Durdur: gönderim kesilir + $H")
+        self.btn_track.toggled.connect(self._on_track_toggled)
+        p.body.addWidget(self.btn_track)
+
+        quick = QHBoxLayout()
+        quick.setSpacing(6)
+        for text, tip, slot in (("TRACK", "$T: ESP takip moduna geçer (PC gönderimini başlatmaz)", lambda: self._quick("T")),
+                                ("HOME", "$H: başlangıç konumu 90°/90° (PC takibini durdurur)", lambda: self._quick("H")),
+                                ("DURUM", "$S: durum iste ($ST)", lambda: self._quick("S"))):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            quick.addWidget(b)
+        p.body.addLayout(quick)
+
+        manual = QHBoxLayout()
+        manual.setSpacing(6)
+        manual.addWidget(self._field_label("PAN"))
+        self.spin_pan = QSpinBox()
+        self.spin_pan.setRange(0, 180)
+        self.spin_pan.setValue(90)
+        self.spin_pan.setSuffix("°")
+        manual.addWidget(self.spin_pan, 1)
+        manual.addWidget(self._field_label("TILT"))
+        self.spin_tilt = QSpinBox()
+        self.spin_tilt.setRange(10, 140)   # mekanik limit (PC_INTERFACE §2.4)
+        self.spin_tilt.setValue(90)
+        self.spin_tilt.setSuffix("°")
+        manual.addWidget(self.spin_tilt, 1)
+        btn_go = QPushButton("GİT")
+        btn_go.setToolTip("$A,pan,tilt: manuel açı (PC takibini durdurur)")
+        btn_go.clicked.connect(lambda: self._quick(f"A,{self.spin_pan.value()},{self.spin_tilt.value()}"))
+        manual.addWidget(btn_go)
+        p.body.addLayout(manual)
+        return p
+
     # ================================================================ orta panel
     def _build_video_panel(self) -> Panel:
         p = Panel("CANLI GÖRÜNTÜ", "[02]")
@@ -245,6 +316,7 @@ class MainWindow(QMainWindow):
     # ================================================================ alt panel
     def _build_log_panel(self) -> Panel:
         p = Panel("LOG AKIŞI", "[04]")
+        p.setMinimumHeight(200)  # PID sayfasında da $OK / $ERR okunabilsin
         p.body.setContentsMargins(0, 0, 0, 0)
         p.body.setSpacing(0)
 
@@ -285,6 +357,7 @@ class MainWindow(QMainWindow):
             self.stream.start()
             self.poller = StatusPoller(host)
             self.poller.start()
+            self.loop.set_stream(self.stream)
             self.host_field.setEnabled(False)
             self.btn_stream.setText("KES")
             self.log("SYS", f"Stream bağlanıyor: {host} (port 81), /status (port 80)")
@@ -295,6 +368,7 @@ class MainWindow(QMainWindow):
             self.log("SYS", "Stream kesildi")
 
     def _stop_stream(self):
+        self.loop.set_stream(None)
         if self.stream:
             self.stream.stop()
             self.stream = None
@@ -302,9 +376,9 @@ class MainWindow(QMainWindow):
             self.poller.stop()
             self.poller = None
         self._last_seq = -1
+        self._last_res_seq = -1
         self._frame_size = None
-        self.video.set_image(None)
-        self.video.status_text = "SİNYAL YOK"
+        self._clear_video()
 
     def _refresh_ports(self):
         current = self.port_combo.currentData() or self.cfg.get("serial_port", "")
@@ -344,6 +418,10 @@ class MainWindow(QMainWindow):
             self.serial.close("kullanıcı kesti")
 
     def _on_serial_closed(self, reason: str):
+        if self.btn_track.isChecked():
+            self._set_track_button(False)
+            self.loop.set_tracking(False)
+            self.log("WARN", "Seri port kapandığı için takip durdu")
         self.btn_serial.blockSignals(True)
         self.btn_serial.setChecked(False)
         self.btn_serial.blockSignals(False)
@@ -351,7 +429,69 @@ class MainWindow(QMainWindow):
         self.port_combo.setEnabled(True)
         self.log("SYS" if reason == "kullanıcı kesti" else "ERR", f"Seri port kapandı: {reason}")
 
-    # ================================================================ komut satırı
+    # ================================================================ model / takip / komutlar
+    def _update_model_buttons(self):
+        ok = registry.is_available("C")
+        self.btn_model_c.setEnabled(ok)
+        self.btn_model_c.setToolTip(registry.LABELS["C"][1] if ok else "Eğitilmiş model yok: models/airplane_c.pt")
+
+    def _select_model(self, key: str):
+        self.loop.request_model(key)
+        self.log("SYS", f"Model seçildi: {key} (yükleniyor…)")
+
+    def _set_track_button(self, on: bool):
+        self.btn_track.blockSignals(True)
+        self.btn_track.setChecked(on)
+        self.btn_track.blockSignals(False)
+        for b in (self.btn_track, self.pid_page.btn_track):
+            b.blockSignals(True)
+            b.setChecked(on)
+            b.blockSignals(False)
+            b.setText("■ TAKİP DURDUR" if on else "▶ TAKİP BAŞLAT")
+
+    def _on_track_toggled(self, on: bool):
+        if on:
+            if not self.serial.is_open:
+                self.log("ERR", "Takip başlatılamadı: seri port bağlı değil")
+                self._set_track_button(False)
+                return
+            if self.stream is None:
+                self.log("WARN", "Stream bağlı değil: görüntü gelene kadar $E/$N gönderilmez")
+            self.serial.send("T")
+            self.loop.set_tracking(True)
+            self._set_track_button(True)
+            self.log("SYS", "Takip başladı")
+        else:
+            self.loop.set_tracking(False)
+            self._set_track_button(False)
+            self.serial.send("H")
+            self.log("SYS", "Takip durdu, başlangıç konumuna dönülüyor")
+
+    def _on_pid_toggled(self, on: bool):
+        self.pages.setCurrentIndex(1 if on else 0)
+        self.btn_pid.setText("◀ ANA EKRAN" if on else "PID")
+        if on and self.serial.is_open:
+            self.pid_page.on_open()
+
+    def _send_pid(self, body: str) -> bool:
+        return self.serial.send(body)
+
+    def _stop_tracking_silently(self, why: str):
+        """$A / $H gibi komutlar ESP'de takibi zaten durdurur; PC gönderimini de kes."""
+        if self.btn_track.isChecked():
+            self.loop.set_tracking(False)
+            self._set_track_button(False)
+            self.log("SYS", f"Takip durdu ({why})")
+
+    def _send_user(self, body: str):
+        if body[0] in ("A", "H"):
+            self._stop_tracking_silently(f"${body[0]} komutu")
+        if not self.serial.send(body):
+            self.log("ERR", f"${body} gönderilemedi: seri port bağlı değil")
+
+    def _quick(self, body: str):
+        self._send_user(body)
+
     def _on_command(self):
         text = self.cmd.text().strip()
         if not text:
@@ -363,8 +503,7 @@ class MainWindow(QMainWindow):
         except ValueError as e:
             self.log("ERR", f"'{text}': {e}")
             return
-        if not self.serial.send(body):
-            self.log("ERR", f"${body} gönderilemedi: seri port bağlı değil")
+        self._send_user(body)
 
     # ================================================================ periyodik yenileme
     def _tick(self):
@@ -376,23 +515,51 @@ class MainWindow(QMainWindow):
             self._update_indicators(now)
 
     def _update_video(self):
+        """Tespit sonucu tazeyse tespit yapılan kareyi + kutuları göster (kutular kareyle hizalı kalsın),
+        değilse (model yükleniyor / hata) ham stream karesini göster."""
         if not self.stream:
             return
-        seq, frame = self.stream.latest()
-        if frame is None:
-            if self._last_seq != -1:
-                self._last_seq = -1
-                self.video.set_image(None)
-                self.video.status_text = "SİNYAL YOK"
-            return
-        if seq == self._last_seq:
-            return
-        self._last_seq = seq
+        res = self.loop.latest()
+        fresh = res is not None and time.monotonic() - res.t < RESULT_FRESH_S
+        if fresh:
+            if res.seq == self._last_res_seq:
+                return
+            self._last_res_seq = res.seq
+            frame = res.frame
+            self.pid_page.add_error(res.t, res.ex, res.ey)
+            self._each_video(lambda v: v.set_overlay(res.detections, res.target, res.ex, res.ey))
+            status = "HEDEF YOK" if res.target is None else ""
+        else:
+            seq, frame = self.stream.latest()
+            if frame is None:
+                if self._last_seq != -1:
+                    self._last_seq = -1
+                    self._clear_video()
+                return
+            if seq == self._last_seq:
+                return
+            self._last_seq = seq
+            self._each_video(lambda v: v.set_overlay())
+            status = {"loading": "MODEL YÜKLENİYOR", "error": "MODEL HATASI"}.get(self.loop.state, "")
         h, w = frame.shape[:2]
         self._frame_size = (w, h)
         img = QImage(frame.data, w, h, frame.strides[0], QImage.Format_BGR888).copy()
-        self.video.status_text = ""
-        self.video.set_image(img)
+        for v in self._videos():
+            v.status_text = status
+            v.set_image(img)
+
+    def _videos(self):
+        return (self.video, self.pid_page.video)
+
+    def _each_video(self, fn):
+        for v in self._videos():
+            fn(v)
+
+    def _clear_video(self):
+        for v in self._videos():
+            v.set_overlay()
+            v.set_image(None)
+            v.status_text = "SİNYAL YOK"
 
     def _drain_serial(self):
         for _ in range(MAX_EVENTS_PER_TICK):
@@ -416,7 +583,13 @@ class MainWindow(QMainWindow):
             return
         tag = {"OK": "OK", "ERR": "ERR"}.get(msg.cmd, "RX")
         self.log(tag, msg.raw)
-        if msg.cmd == "ST":
+        if msg.cmd == "PV":
+            self.pid_page.on_pv(msg.fields)
+        elif msg.cmd == "OK":
+            self.pid_page.on_ok(msg.fields)
+        elif msg.cmd == "ERR":
+            self.pid_page.on_err(msg.fields)
+        elif msg.cmd == "ST":
             st = protocol.parse_status(msg)
             if st:
                 self._last_st, self._last_st_t = st, time.monotonic()
@@ -426,6 +599,7 @@ class MainWindow(QMainWindow):
         self.kv_esp.set("mode", st.mode_name)
         self.kv_esp.set("pan", f"{st.pan:6.1f}°")
         self.kv_esp.set("tilt", f"{st.tilt:6.1f}°")
+        self.pid_page.add_angles(time.monotonic(), st.pan, st.tilt)
         self.ind_mode.set_state(MODE_STATE.get(st.mode_name, "unknown"), f"MOD {st.mode_name}")
         self._apply_mask(st.mask, "$ST")
 
@@ -491,6 +665,20 @@ class MainWindow(QMainWindow):
             for k in ("fps", "res", "ip", "rssi", "heap", "psram", "uptime"):
                 self.kv_status.set(k, "—")
 
+        # PC / tespit
+        lp = self.loop
+        self.kv_pc.set("model", {"loading": "YÜKLENİYOR", "error": "HATA"}.get(lp.state, lp.model_name))
+        self.kv_pc.set("device", lp.device_name)
+        self.kv_pc.set("det_ms", f"{lp.det_ms:.1f} ms" if lp.state == "ready" and lp.det_ms else "—")
+        self.kv_pc.set("tx_hz", f"{lp.tx_hz:.0f} Hz" if lp.tracking else "—")
+        if lp.state == "error" and lp.error != getattr(self, "_shown_error", ""):
+            self._shown_error = lp.error
+            self.log("ERR", f"Model: {lp.error}")
+        info = ("TAKİP AKTİF", "ok") if lp.tracking else ("TAKİP KAPALI", "unknown")
+        for v in self._videos():
+            v.info_right, v.info_right_state = info
+            v.update()
+
         # Hata bitleri: $ST öncelikli, yoksa /status
         if st_fresh:
             self._apply_mask(self._last_st.mask, "$ST")
@@ -518,6 +706,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         """Kapanırken: ESP'yi başlangıç konumuna al, portu düzgün kapat (UIPLAN §5)."""
         self._timer.stop()
+        self.loop.set_tracking(False)
+        self.loop.stop()
         if self.serial.is_open:
             self.serial.send("H")
             time.sleep(0.05)
